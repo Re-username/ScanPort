@@ -1,6 +1,370 @@
 @namespace PortScanner.Layout
 
 @inherits LayoutComponentBase
+@implements IAsyncDisposable
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
 <div class="layout">
+    <header class='app-header@(_helpVisible || _ipsVisible ? " app-header-hidden" : "")'>
+        <nav class="app-nav" aria-label="Разделы приложения">
+            <NavLink class="app-nav-link" href="" Match="NavLinkMatch.All">
+                <span class="app-nav-ico">⌁</span> Сканер портов
+            </NavLink>
+            <NavLink class="app-nav-link" href="network">
+                <span class="app-nav-ico">◎</span> Сканер сети
+            </NavLink>
+        </nav>
+        <div class="app-tools">
+            <button type="button" class="btn btn-small" @onclick="ToggleIps" title="Мои IP-адреса и открытые порты этого устройства">🖧 Мои IP и порты</button>
+            <button type="button" class="btn btn-small" @onclick="OpenHelp" title="Открыть справку (F1)">F1 · Справка</button>
+            <button type="button" class="btn btn-small" @onclick="ToggleTheme" title="Переключить тему">@(_isDark ? "☀ Светлая" : "☾ Тёмная")</button>
+        </div>
+    </header>
     @Body
 </div>
+
+@if (_ipsVisible)
+{
+    <div class="help-backdrop" @onclick="CloseIps">
+        <section class="help-dialog device-dialog" role="dialog" aria-modal="true" aria-labelledby="device-title" @onclick:stopPropagation="true">
+            <div class="help-header">
+                <h2 id="device-title">Мои IP и открытые порты</h2>
+                <button type="button" class="btn" @onclick="CloseIps">Закрыть</button>
+            </div>
+            <div class="help-body">
+                <section>
+                    <h3>Мои IP-адреса</h3>
+                    @{
+                        var myIps = MyIps;
+                    }
+                    @if (myIps.Count == 0)
+                    {
+                        <p class="help-note">Не удалось определить IP-адреса. Проверьте подключение к сети и обновите список.</p>
+                    }
+                    else
+                    {
+                        <div class="local-info-row">
+                            @foreach (var network in myIps)
+                            {
+                                <button type="button" class="ip-chip" @onclick="() => CopyText(network.Address)" title="Скопировать @network.Address (@network.InterfaceDescription)">
+                                    <span class="ip-chip-addr">@network.Address</span>
+                                    @if (!string.IsNullOrWhiteSpace(network.InterfaceName))
+                                    {
+                                        <span class="ip-chip-if">@network.InterfaceName</span>
+                                    }
+                                    @if (_copiedIp == network.Address)
+                                    {
+                                        <span class="ip-copied">✓</span>
+                                    }
+                                </button>
+                            }
+                        </div>
+                        <p class="help-note">Нажмите на адрес, чтобы скопировать. Если адресов несколько — у устройства несколько сетевых карт или сетей.</p>
+                    }
+                </section>
+
+                <section>
+                    <h3>Мои открытые порты</h3>
+                    <div class="local-info-row">
+                        <button type="button" class="btn btn-small" @onclick="RefreshAllAsync" disabled="@_portsLoading">Обновить</button>
+                        <button type="button" class="btn btn-small" @onclick="OpenLocalPortsInScanner" disabled="@(_portsLoading || _ports.Count == 0)" title="Открыть 127.0.0.1 и эти TCP-порты в сканере портов">→ В сканер портов</button>
+                        @if (_portsLoading)
+                        {
+                            <span class="help-note">загрузка…</span>
+                        }
+                        else
+                        {
+                            <span class="help-note">@_ports.Count</span>
+                        }
+                    </div>
+                    @if (!_portsLoading && _ports.Count > 0)
+                    {
+                        <div class="local-ports">
+                            @foreach (var port in _ports)
+                            {
+                                <span class="svc-chip" title="@LocalPortTitle(port)">@port.Protocol.ToUpperInvariant() @port.Port</span>
+                            }
+                        </div>
+                    }
+                    <p class="help-note">Это порты, которые сейчас прослушиваются на этом устройстве (включая локальный API ScanPort). Брандмауэр может закрывать их для других компьютеров.</p>
+                </section>
+            </div>
+        </section>
+    </div>
+}
+
+@if (_helpVisible)
+{
+    <div class="help-backdrop" @onclick="CloseHelp">
+        <section class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" @onclick:stopPropagation="true">
+            <div class="help-header">
+                <h2 id="help-title">Справка ScanPort</h2>
+                <button type="button" class="btn" @ref="_helpCloseButton" @onclick="CloseHelp" title="Закрыть (Esc)">Закрыть · Esc</button>
+            </div>
+            <div class="help-body">
+                <section>
+                    <h3>Два режима</h3>
+                    <p>Верхнее меню переключает разделы приложения:</p>
+                    <ul>
+                        <li><strong>Сканер портов</strong> — подробная проверка одного устройства: порты, службы, баннеры, журнал.</li>
+                        <li><strong>Сканер сети</strong> — поиск устройств по диапазонам IP, как в Advanced IP Scanner: имя, MAC, производитель, открытые службы.</li>
+                    </ul>
+                    <p>Кнопка <strong>«🖧 Мои IP и порты»</strong> в верхнем меню показывает адреса и прослушиваемые порты этого устройства; оттуда их можно передать в сканер портов. Кнопка <strong>«F1 · Справка»</strong> открывает этот текст, кнопка темы переключает светлое/тёмное оформление.</p>
+                </section>
+
+                <section>
+                    <h3>Быстрый старт: сканер портов</h3>
+                    <ol>
+                        <li>Введите IP-адрес или имя устройства, например <code>192.168.1.1</code>.</li>
+                        <li>Укажите порты: <code>80</code>, <code>1-1024</code>, <code>22, 80-90, 443</code>.</li>
+                        <li>Выберите метод: TCP, UDP, баннер, ping. Нажмите «Сканировать».</li>
+                    </ol>
+                    <p>Включённый «Баннер» показывает реальный ответ службы: <code>SSH-2.0-OpenSSH</code>, <code>HTTP/1.1 200 OK · Server: nginx</code>, сертификат TLS, идентификацию Modbus/EtherNet/IP/SNMP.</p>
+                </section>
+
+                <section>
+                    <h3>Профили LAN / AUTO / WAN</h3>
+                    <ul>
+                        <li><strong>LAN</strong> — быстро: таймаут 1 с, максимальный параллелизм, одна попытка.</li>
+                        <li><strong>AUTO</strong> — таймаут автоматически подстраивается по замеренному пингу (500–10000 мс в сканере портов, 400–5000 мс в сканере сети); в сканере сети поле таймаута показывает текущее значение и недоступно для ручного ввода.</li>
+                        <li><strong>WAN</strong> — точно: таймаут 5 с, меньше параллелизма, повторные попытки на нестабильных каналах.</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h3>Сканер сети: диапазоны IP</h3>
+                    <p>Диапазоны задаются в одном поле и перечисляются через запятую, точку с запятой или пробел. Поддерживаются:</p>
+                    <ul>
+                        <li><code>192.168.1.1-254</code> — сокращённый диапазон по последнему октету;</li>
+                        <li><code>192.168.1.1-192.168.1.254</code> — полный диапазон;</li>
+                        <li><code>192.168.2.0/24</code> — CIDR-подсеть (сканируются адреса без network/broadcast);</li>
+                        <li><code>10.0.0.5</code> — один адрес;</li>
+                        <li><code>192.168.1.1-20, 192.168.2.0/24</code> — несколько диапазонов сразу.</li>
+                    </ul>
+                    <p>Дубликаты удаляются, адреса сортируются. Максимум — 65 536 адресов за запуск. Если у устройства несколько сетевых карт, кнопки «Мои сети» добавляют диапазон нужной карты, а «Все сети» — все локальные сети; можно также ввести оба диапазона вручную. ARP и TCP-пробы используют маршрут операционной системы, поэтому сканирование идёт через соответствующие интерфейсы.</p>
+                </section>
+
+                <section>
+                    <h3>Сканер сети: как ищутся устройства</h3>
+                    <p>Для каждого адреса выполняется ICMP-ping, затем ARP (Windows), затем TCP-пробы по типовым портам. Поэтому находятся устройства, которые не отвечают на ping или не имеют открытых служб.</p>
+                    <ul>
+                        <li><strong>Имя</strong> — обратный DNS;</li>
+                        <li><strong>MAC</strong> — ARP (Windows) или <code>/proc/net/arp</code> (Linux/Android);</li>
+                        <li><strong>Производитель</strong> — по первым байтам MAC для известных вендоров;</li>
+                        <li><strong>Службы</strong> — HTTP, HTTPS, SMB, RDP, SSH, Modbus, OPC UA, VNC, принтеры и др.;</li>
+                        <li><strong>«это я»</strong> — строка соответствует IP этого устройства;</li>
+                        <li><strong>«→ В порты»</strong> — открывает сканер портов с подставленным IP.</li>
+                    </ul>
+                    <p>Если устройство не ответило ни на один метод, оно не попадает в список; отсутствие ответа не всегда означает, что устройство выключено — сеть или брандмауэр могут блокировать пробы.</p>
+                </section>
+
+                <section>
+                    <h3>Мои IP и открытые порты</h3>
+                    <p>Кнопка в верхнем меню показывает:</p>
+                    <ul>
+                        <li>все IPv4-адреса устройства с названиями сетевых карт — нажмите на адрес, чтобы скопировать;</li>
+                        <li>TCP-порты в состоянии listen и UDP-порты, привязанные на этом устройстве, с указанием, слушают ли они все интерфейсы, только локально или конкретный адрес.</li>
+                    </ul>
+                    <p>Список портов включает локальный API самого ScanPort. «Обновить» перечитывает сети и порты. «→ В сканер портов» передаёт <code>127.0.0.1</code> и TCP-порты в основной сканер — удобно проверить баннеры и службы локальных процессов.</p>
+                </section>
+
+                <section>
+                    <h3>Результаты и журнал</h3>
+                    <p>Заголовки таблицы сортируют список; поиск фильтрует по IP, имени, MAC, производителю, службе или порту. В сканере портов «Копировать» переносит таблицу в буфер обмена, «только открытые» скрывает закрытые порты, журнал хранит до 2000 событий. В сканере сети кнопки «Пауза» и «Отмена» управляют текущим проходом.</p>
+                </section>
+
+                <section>
+                    <h3>Горячие клавиши</h3>
+                    <p><kbd>F1</kbd> — открыть эту справку. <kbd>Esc</kbd> — закрыть справку. Остановить текущее сканирование можно кнопкой «Отмена».</p>
+                    <p class="help-note">Сканируйте только собственные устройства и сети либо системы, на проверку которых у вас есть разрешение.</p>
+                </section>
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    private bool _isDark = true;
+    private bool _ipsVisible;
+    private bool _helpVisible;
+    private bool _focusHelp;
+    private bool _portsLoading;
+    private string? _copiedIp;
+    private List<LocalNetworkDto> _networks = new();
+    private List<LocalPortDto> _ports = new();
+    private DotNetObjectReference<MainLayout>? _helpReference;
+    private ElementReference _helpCloseButton;
+
+    private List<LocalNetworkDto> MyIps => _networks
+        .GroupBy(n => n.Address, StringComparer.OrdinalIgnoreCase)
+        .Select(g => g.First())
+        .ToList();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try { _isDark = await JS.InvokeAsync<string>("getTheme") != "light"; }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException) { }
+
+            _helpReference = DotNetObjectReference.Create(this);
+            try { await JS.InvokeVoidAsync("portScannerHelp.init", _helpReference); }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException) { }
+
+            await RefreshAllAsync();
+            StateHasChanged();
+        }
+
+        if (_focusHelp && _helpVisible)
+        {
+            _focusHelp = false;
+            try { await _helpCloseButton.FocusAsync(); }
+            catch (JSException) { }
+        }
+    }
+
+    private async Task ToggleTheme()
+    {
+        _isDark = !_isDark;
+        try { await JS.InvokeVoidAsync("setTheme", _isDark ? "dark" : "light"); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
+    }
+
+    private void ToggleIps()
+    {
+        _ipsVisible = !_ipsVisible;
+        if (_ipsVisible)
+        {
+            _helpVisible = false;
+            _ = RefreshAllAsync();
+        }
+    }
+
+    private void CloseIps() => _ipsVisible = false;
+
+    private async Task OpenHelp()
+    {
+        _helpVisible = true;
+        _ipsVisible = false;
+        _focusHelp = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void CloseHelp()
+    {
+        _helpVisible = false;
+        _focusHelp = false;
+        _ipsVisible = false;
+    }
+
+    [JSInvokable]
+    public async Task ShowHelpFromHotkey()
+    {
+        try { await InvokeAsync(OpenHelp); }
+        catch (InvalidOperationException) { }
+    }
+
+    [JSInvokable]
+    public async Task CloseHelpFromHotkey()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                CloseHelp();
+                StateHasChanged();
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task RefreshAllAsync()
+    {
+        try
+        {
+            var networks = await Http.GetFromJsonAsync<NetworksResponse>("api/net/networks");
+            _networks = networks?.Networks ?? new List<LocalNetworkDto>();
+        }
+        catch { _networks = new List<LocalNetworkDto>(); }
+
+        await RefreshPortsAsync();
+    }
+
+    private async Task RefreshPortsAsync()
+    {
+        _portsLoading = true;
+        try
+        {
+            var ports = await Http.GetFromJsonAsync<LocalPortsResponse>("api/net/local-ports");
+            _ports = ports?.Ports ?? new List<LocalPortDto>();
+        }
+        catch { _ports = new List<LocalPortDto>(); }
+        finally
+        {
+            _portsLoading = false;
+            try { await InvokeAsync(StateHasChanged); }
+            catch (InvalidOperationException) { }
+        }
+    }
+
+    private async Task CopyText(string text)
+    {
+        try
+        {
+            await JS.InvokeAsync<object>("navigator.clipboard.writeText", text);
+            _copiedIp = text;
+            StateHasChanged();
+            await Task.Delay(1200);
+            if (_copiedIp == text)
+            {
+                _copiedIp = null;
+                StateHasChanged();
+            }
+        }
+        catch { }
+    }
+
+    private void OpenLocalPortsInScanner()
+    {
+        var ports = _ports
+            .Where(p => p.Protocol == "tcp")
+            .Select(p => p.Port)
+            .Distinct()
+            .OrderBy(p => p)
+            .ToList();
+        if (ports.Count == 0)
+        {
+            ports = _ports.Select(p => p.Port).Distinct().OrderBy(p => p).ToList();
+        }
+        if (ports.Count == 0)
+            return;
+
+        _ipsVisible = false;
+        Nav.NavigateTo($"/?host=127.0.0.1&ports={Uri.EscapeDataString(string.Join(",", ports))}&t={Guid.NewGuid():N}");
+    }
+
+    private static string LocalPortTitle(LocalPortDto port)
+    {
+        var scope = port.AllInterfaces
+            ? "все интерфейсы"
+            : port.LoopbackOnly
+                ? "только локально"
+                : "конкретный адрес";
+        var addresses = port.Addresses is { Length: > 0 }
+            ? string.Join(", ", port.Addresses)
+            : "—";
+        return $"{port.Protocol.ToUpperInvariant()} {port.Port} · {scope} · {addresses}";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_helpReference is not null)
+        {
+            try { await JS.InvokeVoidAsync("portScannerHelp.dispose"); }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+            _helpReference.Dispose();
+        }
+    }
+}

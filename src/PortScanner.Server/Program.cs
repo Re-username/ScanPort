@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using PortScanner.Server;
 
@@ -11,6 +12,7 @@ if (string.IsNullOrEmpty(builder.Configuration["Urls"]))
     builder.WebHost.UseUrls("http://0.0.0.0:5080");
 
 builder.Services.AddSingleton<ScanService>();
+builder.Services.AddSingleton<NetworkScanService>();
 
 var app = builder.Build();
 
@@ -22,9 +24,15 @@ var files = Directory.Exists(webRoot)
 if (!Directory.Exists(webRoot))
     app.Logger.LogInformation("Веб-интерфейс отдаётся из ресурсов сборки (single-file).");
 
+// .dat (ICU-данные Blazor) нет в стандартной таблице MIME — без явной записи
+// StaticFileMiddleware молча отдаёт 404, и браузерное приложение не стартует.
+var contentTypes = new FileExtensionContentTypeProvider();
+contentTypes.Mappings[".dat"] = "application/octet-stream";
+var staticFiles = new StaticFileOptions { FileProvider = files, ContentTypeProvider = contentTypes };
+
 app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
-app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = files });
+app.UseStaticFiles(staticFiles);
+app.MapFallbackToFile("index.html", staticFiles);
 
 ScanApi.Map(app);
 

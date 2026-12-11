@@ -55,4 +55,53 @@ public static class ScanApiCore
 
     public static (int Status, string Json) Addresses() =>
         (200, JsonSerializer.Serialize(new { addresses = ScanService.GetLocalIPv4() }, JsonOptions));
+
+    // ---- Обнаружение устройств в сети (режим «Advanced IP Scanner») ----
+
+    public static (int Status, string Json) NetStart(NetworkScanService nets, string bodyJson)
+    {
+        NetworkScanService.NetScanRequest? req;
+        try
+        {
+            req = JsonSerializer.Deserialize<NetworkScanService.NetScanRequest>(bodyJson, JsonOptions);
+        }
+        catch
+        {
+            req = null;
+        }
+
+        if (req is null)
+            return (400, """{"error":"Некорректный запрос."}""");
+
+        return NetStart(nets, req);
+    }
+
+    public static (int Status, string Json) NetStart(NetworkScanService nets, NetworkScanService.NetScanRequest req)
+    {
+        var error = nets.Start(req);
+        return (200, JsonSerializer.Serialize(new { error }, JsonOptions));
+    }
+
+    public static (int Status, string Json) NetStatus(NetworkScanService nets) =>
+        (200, JsonSerializer.Serialize(nets.GetStatus(), JsonOptions));
+
+    public static (int Status, string Json) NetCancel(NetworkScanService nets)
+    {
+        nets.Cancel();
+        return (200, "{}");
+    }
+
+    public static (int Status, string Json) NetPause(NetworkScanService nets)
+    {
+        var paused = nets.TogglePause();
+        return (200, JsonSerializer.Serialize(new { paused }, JsonOptions));
+    }
+
+    public static (int Status, string Json) NetLocal() =>
+        (200, JsonSerializer.Serialize(
+            new { networks = NetworkScanService.GetLocalNetworks() }, JsonOptions));
+
+    public static (int Status, string Json) NetLocalPorts() =>
+        (200, JsonSerializer.Serialize(
+            new { ports = NetworkScanService.GetLocalListeningPorts() }, JsonOptions));
 }

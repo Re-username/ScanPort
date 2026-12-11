@@ -1,11 +1,26 @@
-﻿﻿# Сборка артефактов релиза. Запуск из корня репозитория:
+﻿# Сборка артефактов релиза. Запуск из корня репозитория:
 #   powershell -ExecutionPolicy Bypass -File tools/build-release.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$ver = '1.7.2'
+$ver = '1.9.0'
 
-# NuGet-кэш для MAUI-сборок (как в build-android.ps1)
-if (-not $env:NUGET_PACKAGES) { $env:NUGET_PACKAGES = 'D:\nuget-packages' }
+# NuGet-кэш для MAUI-сборок (как в build-android.ps1), если он есть на этой машине
+if (-not $env:NUGET_PACKAGES -and (Test-Path 'D:\nuget-packages')) {
+    $env:NUGET_PACKAGES = 'D:\nuget-packages'
+}
+
+# 7-Zip: стандартная установка, локальная копия или старый путь тулчейна
+$sevenZip = @(
+    (Join-Path $root 'tools/7za.exe'),
+    'C:\Program Files\7-Zip\7z.exe',
+    'C:\Program Files (x86)\7-Zip\7z.exe',
+    'D:\android-tools\7za.exe'
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $sevenZip) {
+    $sevenZipCmd = Get-Command 7z.exe -ErrorAction SilentlyContinue
+    if ($sevenZipCmd) { $sevenZip = $sevenZipCmd.Source }
+}
+if (-not $sevenZip) { throw "7-Zip не найден. Установите 7-Zip или положите 7za.exe в tools." }
 
 Write-Host "1/5 Публикация веб-клиента..."
 Remove-Item -Recurse -Force (Join-Path $root 'build/web') -ErrorAction SilentlyContinue
@@ -31,8 +46,10 @@ $sfx = Join-Path $root 'build/sfx'
 Remove-Item -Recurse -Force $sfx -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $sfx | Out-Null
 Copy-Item (Join-Path $root 'tools/sfxstub/*') $sfx -Recurse -Force
+# Старые bin/obj могли остаться от предыдущей версии — пересобираем стаб начисто
+Remove-Item -Recurse -Force (Join-Path $sfx 'bin'),(Join-Path $sfx 'obj') -ErrorAction SilentlyContinue
 Push-Location (Join-Path $root 'build/ScanPort-app')
-& 'D:\android-tools\7za.exe' a -tzip -mx=5 (Join-Path $sfx 'app.zip') '*' -r '-x!*.pdb' | Out-Null
+& $sevenZip a -tzip -mx=5 (Join-Path $sfx 'app.zip') '*' -r '-x!*.pdb' | Out-Null
 $zipCode = $LASTEXITCODE
 Pop-Location
 if ($zipCode -gt 1) { throw "7za завершился с ошибкой $zipCode" }

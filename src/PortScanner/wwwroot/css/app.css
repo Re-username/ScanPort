@@ -420,7 +420,7 @@ input:focus-visible {
 .help-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -440,6 +440,9 @@ input:focus-visible {
   color: var(--text);
   box-shadow: 0 18px 60px rgba(0, 0, 0, .35);
 }
+
+.help-dialog.device-dialog { width: min(620px, 100%); }
+.help-dialog.device-dialog .local-ports { max-height: 240px; }
 
 .help-header {
   display: flex;
@@ -491,40 +494,7 @@ input:focus-visible {
   .progress-bar.animated, .loading-screen .spinner { animation: none; }
 }
 
-/* Панель IP-адресов устройства (кнопка в шапке). fixed: не влияет на прокрутку страницы,
-   правая грань совпадает с правым краем .layout (max-width 980, padding 16) */
-.ips-panel {
-  position: fixed;
-  top: 60px;
-  right: max(16px, calc(50% - 474px));
-  z-index: 60;
-  min-width: 260px;
-  max-width: 340px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
-}
-.ips-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.ips-heading h4 { margin: 0; font-size: .95rem; }
-.ips-panel ul { margin: 0 0 6px; padding: 0; list-style: none; }
-.ip-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--accent);
-  font-family: monospace;
-  font-size: .95rem;
-  cursor: pointer;
-}
-.ip-item:hover { background: var(--hover); }
 .ip-copied { color: var(--ok); font-family: inherit; font-size: .8rem; margin-left: 6px; }
-.ips-note { margin: 4px 0 0; font-size: .8rem; color: var(--text-soft); line-height: 1.4; }
 
 /* Поиск по результатам */
 .filter-input {
@@ -567,3 +537,182 @@ input:focus-visible {
 .net-switch button + button { border-left: 1px solid var(--line); }
 .net-switch button.active { background: var(--accent); color: var(--accent-text); }
 .net-switch button:disabled { opacity: .5; cursor: default; }
+
+/* ---- Верхнее меню: разделы, справка, тема, мои IP и порты ---- */
+.app-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 4px 0;
+  background: var(--bg);
+}
+.app-header-hidden { visibility: hidden; }
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.app-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  color: var(--text-soft);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.app-nav-link:hover { background: var(--hover); color: var(--text); }
+.app-nav-link.active { background: var(--accent); color: var(--accent-text); }
+.app-nav-ico { font-size: 15px; line-height: 1; }
+
+.app-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+.app-tools .btn { height: 30px; padding: 0 10px; font-size: 12.5px; }
+
+/* ---- Сканер сети ---- */
+.net-form { grid-template-columns: minmax(300px, 2fr) 120px auto; }
+
+.net-actions {
+  display: flex;
+  gap: 8px;
+  align-self: end;
+}
+
+.net-presets {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+.net-presets .btn { height: 26px; padding: 0 9px; font-size: 12px; }
+.net-hint { color: var(--text-soft); }
+.net-presets .net-hint { margin-left: auto; }
+
+/* Мои IP и открытые порты (модальное окно из верхнего меню) */
+.local-info-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.local-info-row strong { color: var(--text-soft); font-weight: 600; }
+
+.ip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-soft);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 11.5px;
+}
+.ip-chip:hover { background: var(--hover); border-color: var(--accent); }
+.ip-chip-addr { font-family: Consolas, "Courier New", monospace; color: var(--accent); font-weight: 600; }
+.ip-chip-if { color: var(--text-soft); }
+
+.local-ports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.me-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--ok-line);
+  border-radius: 8px;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.net-results {
+  flex: 1 1 0;
+  min-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.net-results table {
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: visible;
+}
+.net-results thead th { position: sticky; top: 0; z-index: 2; background: var(--panel-soft); }
+
+.net-ip { color: var(--accent); font-family: Consolas, "Courier New", monospace; font-weight: 600; white-space: nowrap; }
+.net-name { word-break: break-word; }
+.net-mac { font-family: Consolas, "Courier New", monospace; font-size: 12px; white-space: nowrap; }
+.net-vendor { color: var(--text-soft); font-size: 11.5px; }
+.net-rtt { color: var(--text-soft); white-space: nowrap; font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+.net-services { max-width: 340px; }
+
+.svc-chip {
+  display: inline-block;
+  margin: 1px 4px 1px 0;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+@media (max-width: 820px) {
+  .app-header { align-items: flex-start; }
+  .app-tools { margin-left: 0; }
+  .net-form { grid-template-columns: minmax(220px, 2fr) 120px; }
+  .net-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .net-results th:nth-child(5), .net-results td:nth-child(5) { display: none; }
+}
+
+@media (max-width: 560px) {
+  .app-header { align-items: stretch; }
+  .app-nav { overflow-x: auto; }
+  .app-tools { margin-left: 0; flex-wrap: wrap; }
+  .net-form { grid-template-columns: 1fr; }
+  .net-actions { grid-column: auto; flex-wrap: wrap; }
+  .net-hint { margin-left: 0; flex-basis: 100%; }
+  .net-presets .net-hint { margin-left: 0; }
+  .net-results th:nth-child(3), .net-results td:nth-child(3) { display: none; }
+  .local-info-row { align-items: flex-start; }
+  .local-ports { min-width: 0; width: 100%; max-height: 120px; }
+  .app-tools .btn { flex: 1 1 auto; }
+}

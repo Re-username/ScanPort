@@ -9,35 +9,6 @@
 
 <div class="header">
     <h1>Сканер открытых портов</h1>
-    <button type="button" class="btn" @onclick="OpenHelp" title="Открыть справку (F1)">F1 · Справка</button>
-    <button type="button" class="btn" @onclick="ToggleIps" title="IP-адреса этого устройства">🖧 IP устройства</button>
-    <button type="button" class="btn" @onclick="ToggleTheme" title="Переключить тему">@(IsDark ? "☀ Светлая" : "☾ Тёмная")</button>
-    @if (IpsVisible)
-    {
-        <div class="ips-panel">
-            <div class="ips-heading">
-                <h4>IP этого устройства</h4>
-                <button type="button" class="btn btn-small" @onclick="() => IpsVisible = false" title="Закрыть">✕</button>
-            </div>
-            @if (LocalIps.Count > 0)
-            {
-                <ul>
-                    @foreach (var ip in LocalIps)
-                    {
-                        <li><button type="button" class="ip-item" @onclick="() => CopyIp(ip)" title="Скопировать">@ip @if (CopiedIp == ip)
-                        {
-                            <span class="ip-copied">✓ скопировано</span>
-                        }</button></li>
-                    }
-                </ul>
-                <p class="ips-note">Нажмите на адрес, чтобы скопировать. Несколько адресов — несколько сетей (Wi-Fi, Ethernet, VPN); удалённое устройство должно быть в одной из них.</p>
-            }
-            else
-            {
-                <p class="ips-note">Не удалось определить IP-адреса устройства.</p>
-            }
-        </div>
-    }
 </div>
 
 <div class="form-grid">
@@ -180,121 +151,6 @@
     }
 </div>
 
-@if (HelpVisible)
-{
-    <div class="help-backdrop" @onclick="CloseHelp">
-        <section class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" @onclick:stopPropagation="true">
-            <div class="help-header">
-                <h2 id="help-title">Справка по сканеру портов</h2>
-                <button type="button" class="btn" @ref="HelpCloseButton" @onclick="CloseHelp" title="Закрыть (Esc)">Закрыть · Esc</button>
-            </div>
-            <div class="help-body">
-                <section>
-                    <h3>Быстрый старт</h3>
-                    <ol>
-                        <li>Введите IP-адрес или имя своего устройства, например <code>192.168.1.1</code>.</li>
-                        <li>Укажите диапазон портов, выберите TCP и нажмите «Сканировать».</li>
-                        <li>Для определения службы включите «Баннер». «Ping» можно оставить включённым — он не влияет на проверку портов.</li>
-                    </ol>
-                </section>
-                <section>
-                    <h3>IP этого устройства</h3>
-                    @if (LocalIps.Count > 0)
-                    {
-                        <p>Адреса этого устройства в сети:</p>
-                        <ul>
-                            @foreach (var ip in LocalIps)
-                            {
-                                <li><code>@ip</code></li>
-                            }
-                        </ul>
-                        <p>Адресов может быть несколько, если устройство подключено к нескольким сетям (Wi-Fi, Ethernet, VPN). Удалённое устройство должно быть в одной из этих сетей — сканируйте его адрес из соответствующей подсети.</p>
-                    }
-                    else
-                    {
-                        <p>Не удалось определить IP-адреса этого устройства.</p>
-                    }
-                </section>
-                <section>
-                    <h3>Что может определить сканер</h3>
-                    <p>Определение службы — это всегда <strong>реальный ответ устройства</strong>, а не угадывание по номеру порта. Сканер пробует методы по очереди, пока что-то не сработает:</p>
-                    <ul>
-                        <li><strong>Приветствие службы</strong> (TCP): многие протоколы представляются сами сразу после подключения — <code>SSH-2.0-OpenSSH_9.6</code>, <code>220 FTP ready</code>, SMTP, POP3. Работает на <strong>любом порту</strong>: SSH на 4022 или проброс 2223→22 определится правильно.</li>
-                        <li><strong>Веб-интерфейсы (HTTP)</strong>: сервер молчит, пока его не спросить — сканер шлёт <code>HEAD /</code> на любой открытый порт. Ответ вида <code>HTTP/1.1 200 OK · Server: nginx</code>. Веб-морды PLC/HMI на нестандартных портах находятся так же.</li>
-                        <li><strong>HTTPS / TLS</strong>: выполняется настоящий TLS-рукопожатие (с именем хоста), баннер показывает <strong>сертификат</strong> — <code>TLS: github.com</code>, а для HTTPS поверх TLS дополнительно заголовок <code>Server</code>.</li>
-                        <li><strong>EtherNet/IP ListIdentity</strong> (порт 44818, TCP и UDP): устройство само называет вендора и модель — <code>Omron · NX1P2</code>, <code>Allen-Bradley/Rockwell · 1756-EN2T</code>. Именно так Shodan узнаёт устройства: это ответ самого контроллера.</li>
-                        <li><strong>Modbus Read Device Identification</strong> (порт 502): VendorName, ProductCode, Revision — контроллеры Siemens, Omron, WAGO, Schneider отвечают.</li>
-                        <li><strong>SNMP sysDescr</strong> (порт 161, community «public»): сетевое оборудование называет себя строкой вида <code>MikroTik RouterOS 7.x</code>, <code>Omron … Switch</code> — самый информативный опрос для свитчей и точек доступа.</li>
-                        <li><strong>UDP</strong>: первый ответ службы на пробную датаграмму (эхо, DNS и др.).</li>
-                        <li><strong>Справочник портов</strong>: если баннер пуст, в колонке «Сервис / баннер» показывается типичная служба для этого порта (<code>VNC</code>, <code>Modbus TCP</code>, <code>OPC UA</code>…). Это <strong>подсказка, а не обнаружение</strong> — например, у закрытого порта 22 она честно показывает «SSH».</li>
-                    </ul>
-                    <p><strong>Что определить нельзя:</strong> шифрованные протоколы без читаемого приветствия (RDP, большинство VPN) — о них можно судить только по номеру порта. Отсутствие баннера не означает, что порт закрыт.</p>
-                </section>
-                <section>
-                    <h3>Какие устройства можно обнаружить</h3>
-                    <p>Фиксированного списка нет: определяется <strong>любое устройство, которое отвечает</strong>. Типичные примеры:</p>
-                    <ul>
-                        <li><strong>PLC и контроллеры</strong>: Omron NX/NJ/CP — отвечают именем модели по EtherNet/IP («Omron · NX1P2»); Siemens SIMATIC — порт 102 (S7) и SNMP; Allen-Bradley/CompactLogix — EtherNet/IP; Schneider/WAGO/ABB и другие Modbus-контроллеры, частотники, счётчики, реле — Read Device Identification на 502; Mitsubishi Q/L — порт 5001; контроллеры с CODESYS — 11740/53478; Phoenix Contact — PCWorx (1962); ProConOS-устройства — 20547.</li>
-                        <li><strong>HMI-панели и веб-морды</strong>: по HTTP/HTTPS — заголовок Server или сертификат; Omron NA/NX-панели, Siemens Comfort, Weintek и аналоги.</li>
-                        <li><strong>Сетевое оборудование</strong> (свитчи, роутеры, точки доступа): SNMP sysDescr называет модель и прошивку — MikroTik, Cisco, TP-Link, Omron-коммутаторы. Если SNMP закрыт — хотя бы веб-интерфейс.</li>
-                        <li><strong>Камеры и регистраторы</strong>: RTSP (554), веб-интерфейсы (80/8000/8080), ONVIF.</li>
-                        <li><strong>Телефония</strong>: SIP-приборы (АТС, телефоны) — 5060/5061.</li>
-                        <li><strong>Диспетчеризация и здания</strong>: BACnet-контроллеры (47808), KNX-шлюзы (3671), RTU по IEC-104 (2404) и DNP3 (20000).</li>
-                        <li><strong>Серверы и службы</strong>: SSH/FTP/HTTP(S), базы данных (MySQL/PostgreSQL/MSSQL/Oracle), Redis, MongoDB, Docker (2375/2376), Kubernetes (6443), MQTT-брокеры (1883/8883), OPC UA (4840), Niagara/SCADA (1911), Node-RED (1880), Home Assistant (8123).</li>
-                        <li><strong>Офисные устройства</strong>: Windows-машины (SMB 445, RDP 3389, WinRM 5985), VNC, NAS, принтеры (9100, 80, SNMP).</li>
-                    </ul>
-                    <p>Если устройство не ответило ни на один метод — в таблице останется только статус «открыт» и подсказка по номеру порта.</p>
-                </section>
-                <section>
-                    <h3>Порты</h3>
-                    <p>Порты задаются одним полем: через запятую, диапазоны — через тире. Дубликаты удаляются, список сортируется.</p>
-                    <ul>
-                        <li><code>80</code> — один порт;</li>
-                        <li><code>1-1024</code> — стандартные системные и сетевые службы;</li>
-                        <li><code>80, 443, 8080</code> — несколько разных;</li>
-                        <li><code>502, 9600, 44818</code> — типичные порты PLC (Modbus, FINS, EtherNet/IP);</li>
-                        <li><code>22, 80-90, 443</code> — комбинация;</li>
-                        <li><code>1-65535</code> — полная проверка, может занять много времени.</li>
-                    </ul>
-                </section>
-                <section>
-                    <h3>Что такое баннер</h3>
-                    <p><strong>Баннер — это текстовый ответ программы, которая работает на открытом порту.</strong> Например: <code>SSH-2.0-OpenSSH_9.6</code>, <code>220 FTP ready</code> или <code>HTTP/1.1 200 OK · Server: nginx</code>.</p>
-                    <p>Сканер сначала ждёт приветствие службы. Для типичных веб-портов дополнительно отправляет HTTP-запрос <code>HEAD /</code>. Для UDP баннер — это первый ответ службы на пробную датаграмму. Для промышленных устройств сканер спрашивает идентификацию напрямую: <strong>EtherNet/IP ListIdentity</strong> (порт 44818 — устройство само называет вендора и модель, так Shodan узнаёт «Omron NX1P2»), <strong>Modbus Read Device Identification</strong> (порт 502) и <strong>SNMP sysDescr</strong> (порт 161). Для TLS-служб показывается <strong>сертификат</strong> (имя в CN). Пустой баннер — это нормально: многие службы не сообщают название или используют шифрование. <strong>Отсутствие баннера не означает, что порт закрыт.</strong></p>
-                </section>
-                <section>
-                    <h3>Таймаут и профили сети</h3>
-                    <p><strong>Таймаут — это сколько миллисекунд сканер ждёт ответа при проверке каждого порта.</strong> Если служба не ответила за это время, порт считается закрытым или неопределённым.</p>
-                    <p>Переключатель рядом с протоколами задаёт профиль:</p>
-                    <ul>
-                        <li><strong>LAN</strong> — быстро: таймаут 1 с, максимальная параллельность, одна попытка. Для локальной сети;</li>
-                        <li><strong>WAN</strong> — точно: таймаут 5 с, меньше параллелизм, до 3 попыток при потере пакета. Для интернета и дальних VPN;</li>
-                        <li><strong>AUTO</strong> — саморегулировка: таймаут выставляется от замеренного пинга (×8, в коридоре 500–10000 мс; пинг 100 мс → таймаут 800 мс) и подстраивается каждые 5 с; сам пинг адаптируется к сети (200–2000 мс). Хороший выбор «не думая».</li>
-                    </ul>
-                    <p>Слишком короткий таймаут может дать ложные «закрыто» на медленных службах; слишком длинный заметно растягивает сканирование больших диапазонов.</p>
-                </section>
-                <section>
-                    <h3>TCP, UDP и ping</h3>
-                    <ul>
-                        <li><strong>TCP · открыт</strong> — устройство приняло TCP-соединение.</li>
-                        <li><strong>UDP · открыт</strong> — на пробную датаграмму получен ответ.</li>
-                        <li><strong>UDP · неопределённо</strong> — ответа нет; порт может быть открыт, а ответ заблокирован фильтром.</li>
-                        <li><strong>Ping</strong> выполняется сразу и затем каждые 5 секунд. Если устройство запрещает ICMP, TCP/UDP-порты всё равно проверяются.</li>
-                    </ul>
-                </section>
-                <section>
-                    <h3>Результаты и журнал</h3>
-                    <p>Нажатие на заголовок «Порт», «Протокол», «Статус» или «Сервис / баннер» сортирует таблицу; повторное нажатие меняет направление. Поле «Поиск по результатам» фильтрует таблицу по порту, протоколу, статусу или названию службы и работает вживую во время сканирования. Галочка «только открытые» включена по умолчанию; если снять её, в таблицу попадут все проверенные порты, включая закрытые (переключается в любой момент, в том числе во время сканирования). Кнопка «Копировать» переносит таблицу в буфер обмена. Во время сканирования доступны «⏸ Пауза», «▶ Продолжить» и «Отмена». Журнал хранит до <strong>2000 последних событий</strong> и не очищается при новом сканировании.</p>
-                </section>
-                <section>
-                    <h3>Горячие клавиши</h3>
-                    <p><kbd>F1</kbd> — открыть эту справку. <kbd>Esc</kbd> — закрыть справку. Кнопка «Отмена» останавливает текущее сканирование.</p>
-                    <p class="help-note">Сканируйте только собственные устройства и сети либо системы, на проверку которых у вас есть разрешение.</p>
-                </section>
-            </div>
-        </section>
-    </div>
-}
 
 @code {
     private const int MaxLogEntries = 2000;
@@ -308,16 +164,28 @@
     private bool DoPing { get; set; } = true;
     private string NetMode { get; set; } = "lan"; // lan | auto | wan
 
+    [SupplyParameterFromQuery(Name = "host")]
+    public string? TransferHost { get; set; }
+
+    [SupplyParameterFromQuery(Name = "ports")]
+    public string? TransferPorts { get; set; }
+
+    [SupplyParameterFromQuery(Name = "autostart")]
+    public string? TransferAutostart { get; set; }
+
+    [SupplyParameterFromQuery(Name = "t")]
+    public string? TransferToken { get; set; }
+
+    private string? _appliedTransferToken;
+    private string? _appliedTransferHost;
+    private string? _appliedTransferPorts;
+    private string? _appliedTransferAutostart;
+    private bool _settingsLoaded;
     private bool IsScanning;
     private bool ScanCompleted;
     private bool IsPaused;
-    private bool IsDark = true;
-    private bool HelpVisible;
-    private bool IpsVisible;
     private bool ResultsVisible = true;
     private bool LogVisible = true;
-    private string? CopiedIp;
-    private bool _focusHelp;
     private bool _cancelRequested;
     private bool _disposed;
     private string? ErrorMessage;
@@ -332,10 +200,7 @@
     private string ResultsFilter = "";
     private bool OnlyOpen = true;
     private bool _resultsCopied;
-    private List<string> LocalIps = new();
     private readonly List<LogEntry> LogEntries = new();
-    private DotNetObjectReference<Home>? _helpReference;
-    private ElementReference HelpCloseButton;
 
     private int ProgressPercent => TotalPorts == 0 ? 0 : Math.Min(100, (int)(100.0 * ScannedPorts / TotalPorts));
 
@@ -418,7 +283,6 @@
     private sealed record ScanStartResponse(string? Error);
     private sealed record ScanStatus(int Scanned, int Total, PortResult[]? Results, bool Running, string? Error, string? Ping, bool Paused, int Timeout);
     private sealed record PortResult(int Port, string Protocol, string Status, string? Banner);
-    private sealed record LocalAddressesResponse(List<string>? Addresses);
 
     private static string StatusText(string status) => status switch
     {
@@ -433,87 +297,23 @@
         return KnownServices.TryGetValue(r.Port, out var service) ? service : "—";
     }
 
+    protected override async Task OnParametersSetAsync()
+    {
+        // При переходе с уже открытой страницы «Сканер портов» на ту же страницу
+        // с новым query-параметром компонент не пересоздаётся — применяем query здесь.
+        if (_settingsLoaded)
+            await ApplyTransferQueryAsync();
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            try
-            {
-                IsDark = await JS.InvokeAsync<string>("getTheme") != "light";
-                _helpReference = DotNetObjectReference.Create(this);
-                await JS.InvokeVoidAsync("portScannerHelp.init", _helpReference);
-            }
-            catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException) { }
-            try
-            {
-                var ips = await Http.GetFromJsonAsync<LocalAddressesResponse>("api/scan/addresses");
-                LocalIps = ips?.Addresses ?? new List<string>();
-            }
-            catch { /* API может быть ещё не поднят — подсказка не критична */ }
             await LoadSettings();
+            await ApplyTransferQueryAsync();
+            _settingsLoaded = true;
             StateHasChanged();
         }
-
-        if (_focusHelp && HelpVisible)
-        {
-            _focusHelp = false;
-            try { await HelpCloseButton.FocusAsync(); } catch (JSException) { }
-        }
-    }
-
-    private async Task ToggleTheme()
-    {
-        IsDark = !IsDark;
-        await JS.InvokeVoidAsync("setTheme", IsDark ? "dark" : "light");
-    }
-
-    private void ToggleIps() => IpsVisible = !IpsVisible;
-
-    private async Task CopyIp(string ip)
-    {
-        try
-        {
-            await JS.InvokeAsync<object>("navigator.clipboard.writeText", ip);
-            CopiedIp = ip;
-            await Task.Delay(1200);
-            if (CopiedIp == ip)
-                CopiedIp = null;
-        }
-        catch { }
-    }
-
-    private async Task OpenHelp()
-    {
-        HelpVisible = true;
-        _focusHelp = true;
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private void CloseHelp()
-    {
-        HelpVisible = false;
-        _focusHelp = false;
-    }
-
-    [JSInvokable]
-    public async Task ShowHelpFromHotkey()
-    {
-        try { await InvokeAsync(OpenHelp); }
-        catch (InvalidOperationException) { }
-    }
-
-    [JSInvokable]
-    public async Task CloseHelpFromHotkey()
-    {
-        try
-        {
-            await InvokeAsync(() =>
-            {
-                CloseHelp();
-                StateHasChanged();
-            });
-        }
-        catch (InvalidOperationException) { }
     }
 
     private void SortBy(string column)
@@ -608,7 +408,7 @@
         _ = PollLoop();
     }
 
-    private void SetNetMode(string mode)
+    private async Task SetNetMode(string mode)
     {
         NetMode = mode;
         TimeoutMs = mode switch
@@ -617,7 +417,7 @@
             "auto" => 2000, // базовый, пока AUTO не откалибруется по пингу
             _ => 1000,
         };
-        SaveSettings();
+        await SaveSettings();
     }
 
     private async Task SaveSettings()
@@ -664,6 +464,61 @@
         catch { }
     }
 
+    /// <summary>
+    /// Передача устройства из «Сканера сети»: /?host=192.168.1.10 (необязательно ports=…, autostart=1).
+    /// Query-параметры приходят через SupplyParameterFromQuery, поэтому работают и при
+    /// переходе на уже открытую страницу «Сканер портов».
+    /// </summary>
+    private async Task ApplyTransferQueryAsync()
+    {
+        var hasTransfer = !string.IsNullOrWhiteSpace(TransferHost) || !string.IsNullOrWhiteSpace(TransferPorts);
+        if (!hasTransfer)
+        {
+            _appliedTransferToken = TransferToken;
+            _appliedTransferHost = TransferHost;
+            _appliedTransferPorts = TransferPorts;
+            _appliedTransferAutostart = TransferAutostart;
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(TransferToken))
+        {
+            // Каждая передача из меню/таблицы получает новый t=…, поэтому повторный
+            // клик по тому же устройству снова применяет IP и порты, даже если URL
+            // с точки зрения маршрута почти не изменился.
+            if (TransferToken == _appliedTransferToken)
+                return;
+        }
+        else if (TransferHost == _appliedTransferHost &&
+                 TransferPorts == _appliedTransferPorts &&
+                 TransferAutostart == _appliedTransferAutostart)
+        {
+            return;
+        }
+
+        _appliedTransferToken = TransferToken;
+        _appliedTransferHost = TransferHost;
+        _appliedTransferPorts = TransferPorts;
+        _appliedTransferAutostart = TransferAutostart;
+
+        var changed = false;
+        if (!string.IsNullOrWhiteSpace(TransferHost))
+        {
+            Host = TransferHost.Trim();
+            changed = true;
+        }
+        if (!string.IsNullOrWhiteSpace(TransferPorts))
+        {
+            PortsText = TransferPorts.Trim();
+            changed = true;
+        }
+        if (changed)
+            await SaveSettings();
+
+        if (TransferAutostart == "1")
+            await StartScan();
+    }
+
     private sealed class UiSettings
     {
         public string? Host { get; set; }
@@ -677,10 +532,10 @@
         public bool OnlyOpen { get; set; } = true;
     }
 
-    private void ToggleOnlyOpen(ChangeEventArgs e)
+    private async Task ToggleOnlyOpen(ChangeEventArgs e)
     {
         OnlyOpen = e.Value is bool b && b;
-        SaveSettings();
+        await SaveSettings();
         // сканирование не идёт, но на сервере лежат результаты последнего —
         // догружаем полный статус, чтобы закрытые появились/исчезли сразу
         if (!IsScanning)
@@ -807,7 +662,7 @@
                 if (pingState != null && pingState != _pingLogged)
                 {
                     _pingLogged = pingState;
-                    AddLog(status.Ping, pingState == "ok" ? "ok" : "dim");
+                    AddLog(status.Ping!, pingState == "ok" ? "ok" : "dim");
                 }
                 foreach (var result in Results)
                 {
@@ -870,16 +725,9 @@
         try { await Http.PostAsync("api/scan/pause", null); } catch { }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _disposed = true;
-        if (_helpReference != null)
-        {
-            try { await JS.InvokeVoidAsync("portScannerHelp.dispose"); }
-            catch (JSException) { }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-            _helpReference.Dispose();
-        }
+        return ValueTask.CompletedTask;
     }
 }

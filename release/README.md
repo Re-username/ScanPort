@@ -1,7 +1,11 @@
 # Релизы
 
+Текущая версия: **1.9.0**.
+
 Здесь лежат готовые сборки **текущей** версии. История версий и старые сборки — на странице Releases:
 https://github.com/Re-username/ScanPort/releases
+
+> Файлы с суффиксами `v1.7.2` и `v1.8.0` — предыдущие сборки. Актуальны файлы `v1.9.0`.
 
 - `PortScanner-web-v*.zip` — статический веб-сайт. Сам по себе не сканирует: нужен хост, который отвечает на `api/scan/*` (например, сервер из `src/PortScanner.Server`).
 - `ScanPort-app-windows-x64-v*.exe` — **приложение** для Windows (Windows 10 1809+): **один файл**. SFX-лаунчер (как у FileChat): при первом запуске распаковывается в `%LOCALAPPDATA%\ScanPort\App` и открывает нативное окно. Требуется WebView2 (есть в современной Windows 10/11).
@@ -10,4 +14,6 @@ https://github.com/Re-username/ScanPort/releases
 
 > **Про предупреждение SmartScreen.** `ScanPort.exe` не имеет цифровой подписи (она платная), поэтому Windows может показать синее окно «Предотвратил запуск неопознанного приложения». Это не вирус — нажмите «Подробнее» → «Выполнить в любом случае». Предупреждение перестанет появляться, когда у файла появится репутация у Microsoft.
 
-Пересборка: `powershell -ExecutionPolicy Bypass -File ../tools/build-release.ps1` (из корня репозитория).
+Пересборка Windows/web/server: `powershell -ExecutionPolicy Bypass -File ../tools/build-release.ps1` (из корня репозитория).
+
+Пересборка APK: `powershell -ExecutionPolicy Bypass -File ../tools/build-android.ps1` (нужны JDK 17 и Android SDK).

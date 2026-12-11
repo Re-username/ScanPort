@@ -1,0 +1,563 @@
+@namespace PortScanner.Pages
+
+@page "/network"
+@implements IAsyncDisposable
+@using System.Net
+@using System.Text.Json
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Сканер сети</PageTitle>
+
+<div class="header">
+    <h1>Сканер сети</h1>
+</div>
+
+<div class="form-grid net-form">
+    <label>
+        Диапазоны IP (через запятую, тире или CIDR)
+        <input @bind="RangesText" @bind:after="SaveSettings" placeholder="192.168.1.1-254, 192.168.2.0/24" disabled="@IsScanning" />
+    </label>
+    <label>
+        Таймаут, мс
+        <input type="number" @bind="TimeoutMs" @bind:after="SaveSettings" min="100" max="5000" disabled="@(IsScanning || NetMode == "auto")" title="@(NetMode == "auto" ? "В режиме AUTO таймаут подстраивается автоматически по пингу (показано текущее значение)" : "Сколько ждать ответа при проверке каждого адреса")" />
+    </label>
+    <div class="net-actions">
+        @if (!IsScanning)
+        {
+            <button type="button" class="btn primary" @onclick="StartScan">Сканировать сеть</button>
+        }
+        else
+        {
+            <button type="button" class="btn" @onclick="TogglePause" disabled="@_cancelRequested">@(IsPaused ? "▶ Продолжить" : "⏸ Пауза")</button>
+            <button type="button" class="btn danger" @onclick="CancelScan">Отмена</button>
+        }
+    </div>
+    <div class="checks">
+        <label title="Проверять типовые порты (HTTP, HTTPS, SMB, RDP, SSH, Modbus и др.) и показывать открытые службы"><input type="checkbox" @bind="DetectServices" @bind:after="SaveSettings" disabled="@IsScanning" /> Открытые службы</label>
+        <label title="Определять имя устройства через обратный DNS"><input type="checkbox" @bind="ResolveNames" @bind:after="SaveSettings" disabled="@IsScanning" /> Имена устройств</label>
+        <div class="net-switch" title="LAN — быстро: таймаут 1 с, максимум параллелизма. AUTO — таймаут подстраивается по пингу (400–5000 мс). WAN — точно: таймаут 5 с, меньше параллелизма.">
+            <button type="button" class="@(NetMode == "lan" ? "active" : "")" @onclick='() => SetNetModeAsync("lan")' disabled="@IsScanning">LAN</button>
+            <button type="button" class="@(NetMode == "auto" ? "active" : "")" @onclick='() => SetNetModeAsync("auto")' disabled="@IsScanning">AUTO</button>
+            <button type="button" class="@(NetMode == "wan" ? "active" : "")" @onclick='() => SetNetModeAsync("wan")' disabled="@IsScanning">WAN</button>
+        </div>
+    </div>
+    <div class="net-presets">
+        @if (LocalNetworks.Count > 0)
+        {
+            <span>Мои сети:</span>
+            @foreach (var network in LocalNetworks.Where(IsUsableNetwork))
+            {
+                <button type="button" class="btn btn-small" @onclick="() => ApplyPresetAsync(network)" disabled="@IsScanning" title="Добавить диапазон @network.SuggestedStart — @network.SuggestedEnd (@network.InterfaceName, @network.Address)">@network.Network</button>
+            }
+            @if (LocalNetworks.Count(IsUsableNetwork) > 1)
+            {
+                <button type="button" class="btn btn-small" @onclick="AddAllNetworksAsync" disabled="@IsScanning" title="Добавить диапазоны всех сетевых карт">Все сети</button>
+            }
+        }
+        <span class="net-hint">Несколько диапазонов — через запятую; можно объединить сети с разных сетевых карт.</span>
+    </div>
+</div>
+
+
+@if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert error" role="alert">@ErrorMessage</div>
+}
+
+@if (IsScanning || Scanned > 0)
+{
+    <div class="progress-wrap">
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@ProgressPercent">
+            <div class="progress-bar @(IsScanning ? "animated" : "")" style="width: @ProgressPercent%">
+                @ProgressPercent%
+            </div>
+        </div>
+        <div class="progress-note" aria-live="polite">
+            Проверено: @Scanned из @Total
+            @if (!string.IsNullOrEmpty(RangeText))
+            {
+                <span> · @RangeText</span>
+            }
+            @if (NetMode == "auto")
+            {
+                <span> · таймаут @TimeoutMs мс</span>
+            }
+            @if (IsPaused)
+            {
+                <span> · пауза</span>
+            }
+        </div>
+    </div>
+}
+
+@{
+    var devices = SortedDevices.ToList();
+}
+<div class="results-heading">
+    <h3><button type="button" class="collapse-btn" @onclick="() => ResultsVisible = !ResultsVisible">Найдено устройств (@devices.Count) <span class="collapse-mark">@(ResultsVisible ? "▾" : "▸")</span></button></h3>
+    <input class="filter-input" @bind="Filter" @bind:event="oninput" placeholder="Поиск по IP, имени, MAC, службе…" title="Поиск по IP-адресу, имени устройства, MAC-адресу, производителю или открытой службе" />
+</div>
+
+@if (ResultsVisible && Devices.Count > 0)
+{
+    <div class="net-results">
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 130px;" aria-sort="@AriaSort("ip")">
+                        <button type="button" class="th-sort" @onclick="@(() => SortBy("ip"))">IP-адрес <span>@SortMark("ip")</span></button>
+                    </th>
+                    <th aria-sort="@AriaSort("name")">
+                        <button type="button" class="th-sort" @onclick="@(() => SortBy("name"))">Имя устройства <span>@SortMark("name")</span></button>
+                    </th>
+                    <th style="width: 190px;" aria-sort="@AriaSort("mac")">
+                        <button type="button" class="th-sort" @onclick="@(() => SortBy("mac"))">MAC / производитель <span>@SortMark("mac")</span></button>
+                    </th>
+                    <th>Открытые службы</th>
+                    <th style="width: 75px;" aria-sort="@AriaSort("rtt")">
+                        <button type="button" class="th-sort" @onclick="@(() => SortBy("rtt"))">Мс <span>@SortMark("rtt")</span></button>
+                    </th>
+                    <th style="width: 130px;">Действие</th>
+                </tr>
+            </thead>
+            <tbody>
+                <Virtualize Items="@devices" Context="device" OverscanCount="15">
+                    <tr>
+                        <td class="net-ip" title="@ViaText(device.Via)">
+                            @device.Ip
+                            @if (_myIps.Contains(device.Ip))
+                            {
+                                <span class="me-badge" title="Это IP этого устройства">это я</span>
+                            }
+                        </td>
+                        <td class="net-name">@(string.IsNullOrWhiteSpace(device.Name) ? "—" : device.Name)</td>
+                        <td>
+                            @if (string.IsNullOrWhiteSpace(device.Mac))
+                            {
+                                <span class="dim">—</span>
+                            }
+                            else
+                            {
+                                <div class="net-mac">@device.Mac</div>
+                                @if (!string.IsNullOrWhiteSpace(device.Vendor))
+                                {
+                                    <div class="net-vendor">@device.Vendor</div>
+                                }
+                            }
+                        </td>
+                        <td class="net-services">
+                            @{
+                                var services = device.Services ?? Array.Empty<ServiceInfoDto>();
+                            }
+                            @if (services.Length == 0)
+                            {
+                                <span class="dim">—</span>
+                            }
+                            else
+                            {
+                                @foreach (var service in services)
+                                {
+                                    <span class="svc-chip" title="Порт @service.Port">@service.Label</span>
+                                }
+                            }
+                        </td>
+                        <td class="net-rtt">@RttText(device)</td>
+                        <td>
+                            <button type="button" class="btn btn-small" @onclick="() => OpenInPortScanner(device.Ip)" title="Открыть это устройство в сканере портов">→ В порты</button>
+                        </td>
+                    </tr>
+                </Virtualize>
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (ScanCompleted && !IsScanning && Devices.Count == 0 && string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert info">
+        Устройства не найдены. Проверьте диапазон и таймаут: возможно, выбранная подсеть недоступна
+        с этого устройства, или сеть блокирует ICMP и прямые TCP-подключения.
+    </div>
+}
+
+
+@code {
+    private string RangesText { get; set; } = "";
+    private int TimeoutMs { get; set; } = 600;
+    private string NetMode { get; set; } = "auto";
+    private bool DetectServices { get; set; } = true;
+    private bool ResolveNames { get; set; } = true;
+
+    private bool IsScanning;
+    private bool IsPaused;
+    private bool ResultsVisible = true;
+    private bool ScanCompleted;
+    private bool _cancelRequested;
+    private bool _disposed;
+    private string? ErrorMessage;
+    private string? RangeText;
+    private string Filter = "";
+    private int Scanned;
+    private int Total;
+    private string SortColumn = "ip";
+    private bool SortAscending = true;
+    private List<DeviceResultDto> Devices = new();
+    private List<LocalNetworkDto> LocalNetworks = new();
+    private HashSet<string> _myIps = new(StringComparer.OrdinalIgnoreCase);
+
+    private int ProgressPercent => Total == 0 ? 0 : Math.Min(100, (int)(100.0 * Scanned / Total));
+
+    private static bool IsUsableNetwork(LocalNetworkDto network) =>
+        network.Count > 0 && network.Count <= 65536;
+
+    private IEnumerable<DeviceResultDto> SortedDevices
+    {
+        get
+        {
+            IEnumerable<DeviceResultDto> list = Devices;
+            if (!string.IsNullOrWhiteSpace(Filter))
+                list = list.Where(d => MatchesFilter(d, Filter));
+
+            Func<DeviceResultDto, object> key = SortColumn switch
+            {
+                "name" => d => d.Name ?? "",
+                "mac" => d => d.Mac ?? "",
+                "rtt" => d => d.RttMs,
+                _ => d => IpToUInt(d.Ip)
+            };
+
+            return SortAscending
+                ? list.OrderBy(key).ThenBy(d => IpToUInt(d.Ip))
+                : list.OrderByDescending(key).ThenByDescending(d => IpToUInt(d.Ip));
+        }
+    }
+
+    private static bool MatchesFilter(DeviceResultDto device, string filter)
+    {
+        var f = filter.Trim();
+        return device.Ip.Contains(f, StringComparison.OrdinalIgnoreCase)
+            || (device.Name?.Contains(f, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (device.Mac?.Contains(f, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (device.Vendor?.Contains(f, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (device.Services?.Any(s =>
+                s.Label.Contains(f, StringComparison.OrdinalIgnoreCase) ||
+                s.Port.ToString().Contains(f, StringComparison.OrdinalIgnoreCase)) ?? false);
+    }
+
+    private static uint IpToUInt(string text)
+    {
+        if (!IPAddress.TryParse(text, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+            return 0;
+        var b = ip.GetAddressBytes();
+        return ((uint)b[0] << 24) | ((uint)b[1] << 16) | ((uint)b[2] << 8) | b[3];
+    }
+
+    private static string ViaText(string via) => via switch
+    {
+        "ping" => "Найдено по ICMP-ping",
+        "arp" => "Найдено по ARP (ICMP не отвечает)",
+        "tcp" => "Найдено по открытому TCP-порту",
+        _ => "",
+    };
+
+    private static string RttText(DeviceResultDto device) =>
+        device.Via == "ping"
+            ? (device.RttMs > 0 ? $"{device.RttMs} мс" : "<1 мс")
+            : "—";
+
+    private void SortBy(string column)
+    {
+        if (SortColumn == column)
+            SortAscending = !SortAscending;
+        else
+        {
+            SortColumn = column;
+            SortAscending = true;
+        }
+    }
+
+    private string SortMark(string column) => SortColumn == column ? (SortAscending ? "▲" : "▼") : "";
+    private string AriaSort(string column) => SortColumn != column ? "none" : (SortAscending ? "ascending" : "descending");
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            var response = await Http.GetFromJsonAsync<NetworksResponse>("api/net/networks");
+            LocalNetworks = response?.Networks ?? new List<LocalNetworkDto>();
+            _myIps = LocalNetworks
+                .Select(n => n.Address)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch { /* API может быть ещё не поднят — диапазон можно ввести вручную */ }
+
+        var loaded = await LoadSettings();
+        var usableNetworks = LocalNetworks.Where(IsUsableNetwork).ToList();
+        if (!loaded && usableNetworks.Count > 0)
+        {
+            // На типовой машине с двумя /24 добавляем обе сети сразу.
+            // Для очень больших подсетей оставляем только первую, чтобы
+            // случайно не запустить многотысячный скан.
+            var totalHosts = usableNetworks.Sum(n => (long)n.Count);
+            RangesText = totalHosts <= 2048
+                ? string.Join(", ", usableNetworks.Select(n => n.Network).Distinct(StringComparer.OrdinalIgnoreCase))
+                : usableNetworks[0].Network;
+            await SaveSettings();
+        }
+
+        // Если сканирование уже идёт (например, ушли на другую вкладку и вернулись) —
+        // восстанавливаем прогресс и продолжаем опрос.
+        try
+        {
+            var status = await Http.GetFromJsonAsync<NetStatusResponse>("api/net/status");
+            if (status is not null)
+            {
+                Scanned = status.Scanned;
+                Total = status.Total;
+                Devices = status.Devices?.ToList() ?? new List<DeviceResultDto>();
+                RangeText = status.Range;
+                IsPaused = status.Paused;
+                if (NetMode == "auto" && status.Timeout > 0)
+                    TimeoutMs = status.Timeout;
+                if (status.Running)
+                {
+                    IsScanning = true;
+                    _ = PollLoop();
+                }
+                else if (status.Scanned > 0)
+                {
+                    ScanCompleted = true;
+                }
+            }
+        }
+        catch { }
+
+        StateHasChanged();
+    }
+
+    private async Task SetNetModeAsync(string mode)
+    {
+        NetMode = mode;
+        TimeoutMs = mode switch
+        {
+            "wan" => 5000,
+            "auto" => 600,
+            _ => 1000,
+        };
+        await SaveSettings();
+    }
+
+    private async Task ApplyPresetAsync(LocalNetworkDto network)
+    {
+        AddRangeToken(network.Network);
+        await SaveSettings();
+    }
+
+    private async Task AddAllNetworksAsync()
+    {
+        foreach (var network in LocalNetworks
+                     .Where(IsUsableNetwork)
+                     .Select(n => n.Network)
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            AddRangeToken(network);
+        }
+        await SaveSettings();
+    }
+
+    private void AddRangeToken(string token)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            return;
+
+        var current = RangesText.Trim();
+        var tokens = current.Split(
+            new[] { ',', ';', ' ', '\t', '\r', '\n' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Any(t => string.Equals(t, token, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        RangesText = current.Length == 0
+            ? token
+            : current.TrimEnd(',', ';', ' ') + ", " + token;
+    }
+
+    private async Task StartScan()
+    {
+        ErrorMessage = null;
+        Devices = new List<DeviceResultDto>();
+        Scanned = 0;
+        Total = 0;
+        RangeText = null;
+        ScanCompleted = false;
+        IsPaused = false;
+        _cancelRequested = false;
+
+        if (string.IsNullOrWhiteSpace(RangesText))
+        {
+            ErrorMessage = "Укажите диапазон IP, например: 192.168.1.1-254 или 192.168.2.0/24.";
+            return;
+        }
+        if (TimeoutMs < 100 || TimeoutMs > 5000)
+        {
+            ErrorMessage = "Таймаут должен быть от 100 до 5000 мс.";
+            return;
+        }
+
+        try
+        {
+            var response = await Http.PostAsJsonAsync("api/net/start", new
+            {
+                ranges = RangesText.Trim(),
+                timeoutMs = TimeoutMs,
+                services = DetectServices,
+                resolveNames = ResolveNames,
+                profile = NetMode
+            });
+            var body = await response.Content.ReadFromJsonAsync<NetStartResponse>();
+            if (body?.Error != null)
+            {
+                ErrorMessage = body.Error;
+                return;
+            }
+            response.EnsureSuccessStatusCode();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Не удалось запустить сканирование сети: " + ex.Message;
+            return;
+        }
+
+        IsScanning = true;
+        _ = PollLoop();
+    }
+
+    private async Task PollLoop()
+    {
+        while (IsScanning && !_disposed)
+        {
+            await Task.Delay(500);
+            try
+            {
+                var status = await Http.GetFromJsonAsync<NetStatusResponse>("api/net/status");
+                if (status is null)
+                    continue;
+
+                Scanned = status.Scanned;
+                Total = status.Total;
+                Devices = status.Devices?.ToList() ?? new List<DeviceResultDto>();
+                RangeText = status.Range;
+                IsPaused = status.Paused;
+                if (NetMode == "auto" && status.Timeout > 0)
+                    TimeoutMs = status.Timeout;
+
+                if (!string.IsNullOrEmpty(status.Error) && status.Error != ErrorMessage)
+                    ErrorMessage = status.Error;
+
+                if (!status.Running)
+                {
+                    IsScanning = false;
+                    ScanCompleted = true;
+                }
+            }
+            catch
+            {
+                // локальный API может быть временно занят — повторяем запрос
+            }
+
+            if (_disposed)
+                break;
+
+            try { await InvokeAsync(StateHasChanged); }
+            catch (InvalidOperationException) { break; } // рендерер уже уничтожен
+        }
+    }
+
+    private async Task CancelScan()
+    {
+        _cancelRequested = true;
+        try { await Http.PostAsync("api/net/cancel", null); } catch { }
+    }
+
+    private async Task TogglePause()
+    {
+        try { await Http.PostAsync("api/net/pause", null); } catch { }
+    }
+
+    private void OpenInPortScanner(string ip) =>
+        Nav.NavigateTo($"/?host={Uri.EscapeDataString(ip)}&t={Guid.NewGuid():N}");
+
+    private async Task SaveSettings()
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(new NetSettings
+            {
+                Ranges = RangesText,
+                TimeoutMs = TimeoutMs,
+                Services = DetectServices,
+                Names = ResolveNames,
+                NetMode = NetMode,
+            });
+            await JS.InvokeVoidAsync("localStorage.setItem", "portscan-netsettings", json);
+        }
+        catch { }
+    }
+
+    private async Task<bool> LoadSettings()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", "portscan-netsettings");
+            if (string.IsNullOrEmpty(json))
+                return false;
+
+            var settings = JsonSerializer.Deserialize<NetSettings>(json);
+            if (settings is null)
+                return false;
+
+            if (!string.IsNullOrWhiteSpace(settings.Ranges))
+                RangesText = settings.Ranges;
+            else if (!string.IsNullOrWhiteSpace(settings.StartIp) && !string.IsNullOrWhiteSpace(settings.EndIp))
+                RangesText = $"{settings.StartIp}-{settings.EndIp}";
+
+            if (settings.TimeoutMs is >= 100 and <= 5000) TimeoutMs = settings.TimeoutMs;
+            DetectServices = settings.Services;
+            ResolveNames = settings.Names;
+            if (settings.NetMode is "lan" or "auto" or "wan") NetMode = settings.NetMode;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed class NetSettings
+    {
+        public string? Ranges { get; set; }
+        // Поля старой версии — нужны только для чтения сохранённых настроек.
+        public string? StartIp { get; set; }
+        public string? EndIp { get; set; }
+        public int TimeoutMs { get; set; } = 600;
+        public bool Services { get; set; } = true;
+        public bool Names { get; set; } = true;
+        public string NetMode { get; set; } = "auto";
+    }
+
+    private sealed record NetStartResponse(string? Error);
+    private sealed record ServiceInfoDto(int Port, string Label);
+    private sealed record DeviceResultDto(string Ip, string? Name, string? Mac, string? Vendor, long RttMs, string Via, ServiceInfoDto[]? Services);
+    private sealed record NetStatusResponse(int Scanned, int Total, DeviceResultDto[]? Devices, bool Running, string? Error, bool Paused, string? Range, int Timeout);
+
+    public ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        return ValueTask.CompletedTask;
+    }
+}

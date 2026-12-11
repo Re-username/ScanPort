@@ -21,8 +21,8 @@
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
 
     <!-- Versions -->
-    <ApplicationDisplayVersion>1.7.2</ApplicationDisplayVersion>
-    <ApplicationVersion>25</ApplicationVersion>
+    <ApplicationDisplayVersion>1.9.0</ApplicationDisplayVersion>
+    <ApplicationVersion>27</ApplicationVersion>
 
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
@@ -54,10 +54,13 @@
     <RazorComponent Include="..\PortScanner\App.razor" Link="App.razor" />
     <RazorComponent Include="..\PortScanner\_Imports.razor" Link="_Imports.razor" />
     <RazorComponent Include="..\PortScanner\Pages\Home.razor" Link="Pages\Home.razor" />
+    <RazorComponent Include="..\PortScanner\Pages\NetworkScan.razor" Link="Pages\NetworkScan.razor" />
     <RazorComponent Include="..\PortScanner\Layout\MainLayout.razor" Link="Layout\MainLayout.razor" />
     <!-- Общий движок сканирования и ядро API с десктопным сервером (src/PortScanner.Server) -->
     <Compile Include="..\PortScanner.Server\ScanService.cs" Link="Core\ScanService.cs" />
+    <Compile Include="..\PortScanner.Server\NetworkScanService.cs" Link="Core\NetworkScanService.cs" />
     <Compile Include="..\PortScanner.Server\ScanApiCore.cs" Link="Core\ScanApiCore.cs" />
+    <Compile Include="..\PortScanner\Models\NetworkModels.cs" Link="Models\NetworkModels.cs" />
   </ItemGroup>
 
 </Project>

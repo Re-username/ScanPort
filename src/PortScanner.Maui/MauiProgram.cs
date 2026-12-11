@@ -34,7 +34,8 @@ public static class MauiProgram
     private static string StartLocalApi()
     {
         var scans = new ScanService();
-        var server = new MiniHttpServer(scans);
+        var nets = new NetworkScanService();
+        var server = new MiniHttpServer(scans, nets);
         server.Start();
         return $"http://127.0.0.1:{server.Port}";
     }

@@ -9,17 +9,19 @@ namespace PortScanner.Maui.Core.Net;
 /// <summary>
 /// Минимальный HTTP-сервер для локального API сканирования внутри приложения.
 /// Kestrel недоступен на Android (нет runtime pack Microsoft.AspNetCore.App),
-/// поэтому обрабатываем три endpoint'а api/scan/* напрямую через TcpListener.
+/// поэтому обрабатываем endpoint'ы api/scan/* и api/net/* напрямую через TcpListener.
 /// Поддерживает Content-Length и chunked (так .NET HttpClient шлёт POST).
 /// </summary>
 public sealed class MiniHttpServer
 {
     private readonly ScanService _scans;
+    private readonly NetworkScanService _nets;
     private TcpListener? _listener;
 
-    public MiniHttpServer(ScanService scans)
+    public MiniHttpServer(ScanService scans, NetworkScanService nets)
     {
         _scans = scans;
+        _nets = nets;
     }
 
     public int Port { get; private set; }
@@ -83,6 +85,12 @@ public sealed class MiniHttpServer
                     ("POST", "/api/scan/cancel") => ScanApiCore.Cancel(_scans),
                     ("POST", "/api/scan/pause") => ScanApiCore.Pause(_scans),
                     ("GET", "/api/scan/addresses") => ScanApiCore.Addresses(),
+                    ("POST", "/api/net/start") => ScanApiCore.NetStart(_nets, body ?? ""),
+                    ("GET", "/api/net/status") => ScanApiCore.NetStatus(_nets),
+                    ("POST", "/api/net/cancel") => ScanApiCore.NetCancel(_nets),
+                    ("POST", "/api/net/pause") => ScanApiCore.NetPause(_nets),
+                    ("GET", "/api/net/networks") => ScanApiCore.NetLocal(),
+                    ("GET", "/api/net/local-ports") => ScanApiCore.NetLocalPorts(),
                     ("OPTIONS", _) => (200, "{}"),
                     _ => (404, """{"error":"not found"}"""),
                 };
