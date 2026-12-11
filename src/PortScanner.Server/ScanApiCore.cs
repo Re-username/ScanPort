@@ -91,6 +91,15 @@ public static class ScanApiCore
         return (200, "{}");
     }
 
+    public static (int Status, string Json) NetClear(NetworkScanService nets)
+    {
+        var cleared = nets.Clear();
+        return (200, JsonSerializer.Serialize(new
+        {
+            error = cleared ? null : "Сканирование выполняется. Сначала дождитесь завершения или отмените его."
+        }, JsonOptions));
+    }
+
     public static (int Status, string Json) NetPause(NetworkScanService nets)
     {
         var paused = nets.TogglePause();

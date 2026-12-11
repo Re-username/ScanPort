@@ -97,6 +97,7 @@
 }
 <div class="results-heading">
     <h3><button type="button" class="collapse-btn" @onclick="() => ResultsVisible = !ResultsVisible">Найдено устройств (@devices.Count) <span class="collapse-mark">@(ResultsVisible ? "▾" : "▸")</span></button></h3>
+    <button type="button" class="btn btn-small" @onclick="ClearDevices" disabled="@(IsScanning || Devices.Count == 0)" title="Очистить список найденных устройств">Очистить</button>
     <input class="filter-input" @bind="Filter" @bind:event="oninput" placeholder="Поиск по IP, имени, MAC, службе…" title="Поиск по IP-адресу, имени устройства, MAC-адресу, производителю или открытой службе" />
 </div>
 
@@ -487,6 +488,37 @@
     private async Task TogglePause()
     {
         try { await Http.PostAsync("api/net/pause", null); } catch { }
+    }
+
+    private async Task ClearDevices()
+    {
+        if (IsScanning)
+            return;
+
+        try
+        {
+            var response = await Http.PostAsync("api/net/clear", null);
+            var body = await response.Content.ReadFromJsonAsync<NetStartResponse>();
+            if (body?.Error != null)
+            {
+                ErrorMessage = body.Error;
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Не удалось очистить список устройств: " + ex.Message;
+            return;
+        }
+
+        Devices = new List<DeviceResultDto>();
+        Scanned = 0;
+        Total = 0;
+        RangeText = null;
+        ScanCompleted = false;
+        Filter = "";
+        ErrorMessage = null;
+        StateHasChanged();
     }
 
     private void OpenInPortScanner(string ip) =>

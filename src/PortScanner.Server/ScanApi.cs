@@ -64,6 +64,12 @@ public static class ScanApi
             return Results.Content(json, "application/json; charset=utf-8");
         });
 
+        app.MapPost("/api/net/clear", (NetworkScanService nets) =>
+        {
+            var (_, json) = ScanApiCore.NetClear(nets);
+            return Results.Content(json, "application/json; charset=utf-8");
+        });
+
         app.MapPost("/api/net/pause", (NetworkScanService nets) =>
         {
             var (_, json) = ScanApiCore.NetPause(nets);

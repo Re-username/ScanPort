@@ -154,6 +154,26 @@ public sealed class NetworkScanService
         catch (ObjectDisposedException) { }
     }
 
+    /// <summary>Очищает найденные устройства и прогресс завершённого прохода.</summary>
+    public bool Clear()
+    {
+        lock (_gate)
+        {
+            if (_running)
+                return false;
+
+            _devices.Clear();
+            _seen.Clear();
+            _scanned = 0;
+            _total = 0;
+            _error = null;
+            _range = null;
+            _paused = false;
+            _adaptiveTimeout = 600;
+            return true;
+        }
+    }
+
     private async Task RunAsync(NetScanRequest req, IReadOnlyList<IPAddress> addresses, CancellationToken ct)
     {
         lock (_gate)

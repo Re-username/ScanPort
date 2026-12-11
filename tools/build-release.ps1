@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools/build-release.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$ver = '1.9.0'
+$ver = '1.9.1'
 
 # NuGet-кэш для MAUI-сборок (как в build-android.ps1), если он есть на этой машине
 if (-not $env:NUGET_PACKAGES -and (Test-Path 'D:\nuget-packages')) {

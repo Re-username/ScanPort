@@ -88,6 +88,7 @@ public sealed class MiniHttpServer
                     ("POST", "/api/net/start") => ScanApiCore.NetStart(_nets, body ?? ""),
                     ("GET", "/api/net/status") => ScanApiCore.NetStatus(_nets),
                     ("POST", "/api/net/cancel") => ScanApiCore.NetCancel(_nets),
+                    ("POST", "/api/net/clear") => ScanApiCore.NetClear(_nets),
                     ("POST", "/api/net/pause") => ScanApiCore.NetPause(_nets),
                     ("GET", "/api/net/networks") => ScanApiCore.NetLocal(),
                     ("GET", "/api/net/local-ports") => ScanApiCore.NetLocalPorts(),

@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools/build-android.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$ver = '1.9.0'
+$ver = '1.9.1'
 
 # Тулчейн: старые пути тулчейна, стандартные установки или пользовательский SDK
 $jdkOk = $false

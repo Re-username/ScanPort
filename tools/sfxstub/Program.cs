@@ -10,7 +10,7 @@ namespace SfxStub;
 
 internal static class Program
 {
-    private const string Version = "1.9.0";
+    private const string Version = "1.9.1";
 
     [STAThread]
     private static void Main()
